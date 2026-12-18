@@ -15,7 +15,7 @@ View and convert `.dwg` and `.dxf` CAD drawings with deterministic scripts. A DW
 ## Ground rules (always)
 
 - **Inspect first.** Run `info.py` on the input. It names the DWG version, units, the layouts (paper sheets) with their paper size and viewports, layers that are off or frozen, blocks, external references, a text sample, and anything the reader skips.
-- **Never change the user's files.** The scripts only read drawings and write into a new output folder (`-o`). `convert.py` refuses to replace earlier results unless `--overwrite`.
+- **Never change the user's files.** The scripts only read drawings and write into a new output folder (`-o`). `convert.py` and `extract.py` refuse to replace earlier results unless `--overwrite`.
 - **Report every count and note** the scripts print: files converted and failed, pages, objects not drawn (3D solids, external pictures, xrefs), stray objects trimmed from the view, characters the PDF font couldn't show. Never summarize a note away.
 - **Set expectations about the look.** Lines, arcs, hatches, text, dimensions, blocks, layouts and viewports are drawn as vectors, but CAD fonts (SHX and TrueType) are shown in Helvetica, so text width can differ slightly; 3D solids, regions, external reference files, raster pictures and PDF underlays are not inside the DWG data this tool can draw. Say so before the user relies on the output.
 - **Look at the result** when you can (open the PDF or PNG) before you say it is right.

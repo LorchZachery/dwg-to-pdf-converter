@@ -434,6 +434,13 @@ class DamagedDxf(unittest.TestCase):
         segs = scene.hatch_lines([[(0, 0), (100, 0), (100, 100), (0, 100)]], [(0.0, (0.0, 0.0), (0.0, 0.002), [-0.001])])
         self.assertIn(segs, ([], None))
 
+    def test_infinite_coordinates_are_left_out_not_written(self):
+        blk = _blk("B", "0\nLINE\n8\n0\n10\n1e300\n20\n0\n30\n0\n11\n1\n21\n1\n31\n0\n")
+        ins = "0\nINSERT\n8\n0\n2\nB\n10\n0\n20\n0\n30\n0\n41\n1e300\n"   # 1e300 * 1e300 = inf
+        sc = _model(_dxf(ins + _LINE, blk))
+        self.assertEqual(len(sc.prims), 1)
+        self.assertEqual(sc.not_drawn.get("object with impossible coordinates"), 1)
+
     def test_each_page_gets_its_own_shape_budget(self):
         b = scene.Builder(dwgkit.open_drawing(_dxf(_LINE).encode()))
         b.nprims = scene.MAX_PRIMS + 1

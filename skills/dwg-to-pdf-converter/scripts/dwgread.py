@@ -9,7 +9,6 @@ paper-space layouts. Only what is needed to view, print and extract a drawing is
 are counted so the report can say what was skipped.
 """
 import struct
-import zlib  # noqa: F401  (kept for parity with other readers; not used)
 
 from cadmodel import Drawing, Layer, Block, Layout, TextStyle, LineType, Entity
 
@@ -112,9 +111,6 @@ class Bits:
     def rs(self):
         return int.from_bytes(self.raw(2), "little")
 
-    def rss(self):
-        return int.from_bytes(self.raw(2), "little", signed=True)
-
     def rl(self):
         return int.from_bytes(self.raw(4), "little", signed=True)
 
@@ -178,9 +174,6 @@ class Bits:
 
     def r2(self):
         return (self.rd(), self.rd())
-
-    def r3(self):
-        return (self.rd(), self.rd(), self.rd())
 
     def be(self):
         if self.v >= 2 and self.b():
@@ -543,11 +536,6 @@ class DwgReader:
         self.enc = "cp1252"
         self.sections = {}
         self.maint = 0
-
-    # version helpers
-    @property
-    def r13_14(self):
-        return self.v <= 1
 
     def bits(self, data, pos=0):
         return Bits(data, pos, self.v)
@@ -913,8 +901,6 @@ class DwgReader:
         try:
             d = self.data
             a = self.preview_addr
-            if self.v >= 3:
-                a = a  # address points at the image page + 0x20 already
             if a <= 0 or a + 16 > len(d):
                 return
             if d[a:a + 16] != bytes([0x1F, 0x25, 0x6D, 0x07, 0xD4, 0x36, 0x28, 0x28, 0x9D, 0x57, 0xCA, 0x3F,
@@ -1028,12 +1014,8 @@ def _header_insunits(d, v, H, T, C):
     d.bs()
     d.bs()
     d.bs()
-    if True:
-        pass
     d.bs()
     d.bs()
-    if True:
-        pass
     if v <= 1:
         d.bs()
     d.bs()
@@ -1063,12 +1045,8 @@ def _header_insunits(d, v, H, T, C):
     d.bs()
     d.bs()
     d.bs()
-    if True:
-        pass
     d.bs()
     d.bs()
-    if True:
-        pass
     d.bd()
     d.bd()
     d.bd()
@@ -1088,8 +1066,6 @@ def _header_insunits(d, v, H, T, C):
     d.bd()
     d.bd()
     d.bd()
-    if True:
-        pass
     d.bd()
     d.bd()
     T()
@@ -2324,9 +2300,8 @@ def r_layout(rd, o):
     d.bs()
     lay.extmin = d.p3()
     lay.extmax = d.p3()
-    nvp = 0
     if o.v >= 3:
-        nvp = d.bl()
+        d.bl()   # viewport count, not needed
     lay.block = o.h()
     rd.dr.layouts[o.handle] = lay
 
@@ -2515,10 +2490,6 @@ def _cnt(n):
     if not 0 <= n < 1_000_000:
         raise DwgError("bad count")
     return n
-
-
-def r_skip_entity(rd, o, name):
-    rd.skipped[name] = rd.skipped.get(name, 0) + 1
 
 
 READERS = {

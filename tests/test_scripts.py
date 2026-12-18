@@ -266,6 +266,17 @@ class ReviewFixes(unittest.TestCase):
         with mock.patch.object(info, "describe", side_effect=RuntimeError("boom")):
             self.assertEqual(info.main([fx("ezdxf_multi_insert_with_attribs.dxf"), "--json"]), 1)
 
+    def test_extract_does_not_replace_files_without_overwrite(self):
+        out = os.path.join(self.tmp, "x")
+        os.makedirs(out)
+        with open(os.path.join(out, "text.csv"), "w") as fh:
+            fh.write("mine")
+        args = [fx("ezdxf_multi_insert_with_attribs.dxf"), "-o", out]
+        self.assertEqual(run("extract.py", *args)[0], 1)
+        with open(os.path.join(out, "text.csv")) as fh:
+            self.assertEqual(fh.read(), "mine")
+        self.assertEqual(run("extract.py", *args, "--overwrite")[0], 0)
+
     def test_margin_too_big_is_refused(self):
         code, out, err = run("convert.py", fx("ezdxf_multi_insert_with_attribs.dxf"), "-o", self.tmp,
                              "--margin", "200")

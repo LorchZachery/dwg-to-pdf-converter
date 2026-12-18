@@ -147,6 +147,19 @@ def _sweep(a):
     return a % (2 * math.pi) or 2 * math.pi
 
 
+def _finite(p):
+    t = p[0]
+    if t == "L":
+        vals = [v for q in p[1] for v in q]
+    elif t == "F":
+        vals = [v for r in p[1] for q in r for v in q]
+    elif t == "T":
+        vals = p[1:5]
+    else:
+        return True
+    return all(math.isfinite(v) for v in vals)
+
+
 def bulge_pts(p0, p1, bulge):
     if abs(bulge) < 1e-12:
         return [p1]
@@ -523,6 +536,9 @@ class Builder:
         self.in_model = in_model
 
     def _push(self, out, p):
+        if not _finite(p):   # inf/nan (e.g. a 1e300 scale) would break the PDF and stop the PNG
+            self.skip("object with impossible coordinates")
+            return
         self.nprims += 1
         if self._over_limit():
             return

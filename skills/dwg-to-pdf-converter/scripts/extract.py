@@ -160,9 +160,15 @@ def main(argv=None):
                     help="text, attributes, blocks, layers, a list, or all (default text,attributes)")
     ap.add_argument("--stdout", action="store_true", help="print the tables as Markdown instead of writing files")
     ap.add_argument("--json", action="store_true", help="print JSON (and write <table>.json files with -o)")
+    ap.add_argument("--overwrite", action="store_true", help="replace earlier CSV/JSON files in the output folder")
     a = ap.parse_args(argv)
     if not a.out and not a.stdout and not a.json:
         ap.error("give -o FOLDER, or --stdout / --json to print")
+    if a.out and not a.overwrite:
+        taken = [k + x for k in a.what for x in (".csv", ".json") if os.path.exists(os.path.join(a.out, k + x))]
+        if taken:
+            print("%s already in the output folder (use --overwrite)" % ", ".join(taken), file=sys.stderr)
+            return 1
     items, bad = dwgkit.gather(a.inputs)
     tables = {k: [] for k in a.what}
     status = []
