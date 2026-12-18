@@ -202,9 +202,6 @@ class Extract(unittest.TestCase):
         self.assertIn("| file | sheet | block |", out)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class Reruns(unittest.TestCase):
     def test_rerun_keeps_the_first_report(self):
@@ -228,3 +225,53 @@ class Reruns(unittest.TestCase):
             self.assertIn("less than 2%", out)
         finally:
             shutil.rmtree(tmp)
+
+
+FORMULA_DXF = (b"0\nSECTION\n2\nENTITIES\n"
+               b"0\nTEXT\n8\n0\n10\n0\n20\n0\n40\n2.5\n1\n=HYPERLINK(\"http://x\",\"y\")\n"
+               b"0\nTEXT\n8\n0\n10\n5\n20\n5\n40\n2.5\n1\n-12.5\n0\nENDSEC\n0\nEOF\n")
+
+
+class ReviewFixes(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def test_csv_text_that_looks_like_a_formula_is_neutralized(self):
+        src = os.path.join(self.tmp, "f.dxf")
+        with open(src, "wb") as fh:
+            fh.write(FORMULA_DXF)
+        out = os.path.join(self.tmp, "x")
+        self.assertEqual(run("extract.py", src, "-o", out)[0], 0)
+        with open(os.path.join(out, "text.csv"), encoding="utf-8-sig") as fh:
+            texts = {r["text"] for r in csv.DictReader(fh)}
+        self.assertIn("'=HYPERLINK(\"http://x\",\"y\")", texts)
+        self.assertIn("-12.5", texts)   # plain negative numbers stay numbers
+
+    def test_extract_keeps_going_after_an_unexpected_error(self):
+        sys.path.insert(0, SCRIPTS)
+        import extract
+        from unittest import mock
+        boom = mock.Mock(side_effect=RuntimeError("boom"))
+        with mock.patch.dict(extract.FUNCS, {"text": boom}):
+            code = extract.main([fx("ezdxf_multi_insert_with_attribs.dxf"), "--stdout", "--what", "text"])
+        self.assertEqual(code, 1)   # reported as a failed file, not a traceback
+
+    def test_info_keeps_going_after_an_unexpected_error(self):
+        sys.path.insert(0, SCRIPTS)
+        import info
+        from unittest import mock
+        with mock.patch.object(info, "describe", side_effect=RuntimeError("boom")):
+            self.assertEqual(info.main([fx("ezdxf_multi_insert_with_attribs.dxf"), "--json"]), 1)
+
+    def test_margin_too_big_is_refused(self):
+        code, out, err = run("convert.py", fx("ezdxf_multi_insert_with_attribs.dxf"), "-o", self.tmp,
+                             "--margin", "200")
+        self.assertEqual(code, 1)
+        self.assertIn("--margin", err)
+
+
+if __name__ == "__main__":
+    unittest.main()

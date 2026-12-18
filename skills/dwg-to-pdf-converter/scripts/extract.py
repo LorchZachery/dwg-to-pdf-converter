@@ -169,13 +169,15 @@ def main(argv=None):
     for name, load in items:
         try:
             dr = dwgkit.open_drawing(load(), name)
+            wm = where_map(dr)
+            n = {k: FUNCS[k](name, dr, wm) for k in a.what}
         except (dwgkit.InputError, OSError) as e:
             status.append({"file": name, "error": str(e)})
             continue
-        wm = where_map(dr)
-        n = {}
-        for k in a.what:
-            rows = FUNCS[k](name, dr, wm)
+        except Exception as e:  # one odd drawing must not stop the rest of a folder
+            status.append({"file": name, "error": "unexpected problem (%s: %s)" % (type(e).__name__, str(e)[:200])})
+            continue
+        for k, rows in n.items():
             tables[k].extend(rows)
             n[k] = len(rows)
         status.append({"file": name, "rows": n, "notes": dr.notes})
@@ -191,8 +193,8 @@ def main(argv=None):
                 w = csv.DictWriter(fh, fieldnames=cols, extrasaction="ignore")
                 w.writeheader()
                 for r in rows:
-                    w.writerow({c: str(r.get(c, "")).replace("\n", " / ") if isinstance(r.get(c), str) else r.get(c, "")
-                                for c in cols})
+                    w.writerow({c: dwgkit.csv_cell(r[c].replace("\n", " / ")) if isinstance(r.get(c), str)
+                                else r.get(c, "") for c in cols})
             written.append(path)
             if a.json:
                 jp = os.path.join(a.out, k + ".json")
