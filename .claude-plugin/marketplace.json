@@ -1,0 +1,18 @@
+{
+  "name": "dwg-to-pdf-converter",
+  "owner": {
+    "name": "Lorch Labs LLC",
+    "url": "https://lorchlabs.com"
+  },
+  "metadata": {
+    "description": "DWG to PDF converter skill: open DWG and DXF drawings without CAD software and convert them to PDF, SVG or PNG."
+  },
+  "plugins": [
+    {
+      "name": "dwg-to-pdf-converter",
+      "source": "./",
+      "version": "1.0.0",
+      "description": "Open and convert DWG and DXF drawings with tested scripts: DWG to PDF with every layout sheet, SVG, PNG, print to scale, black and white, title block data to CSV, no CAD program needed."
+    }
+  ]
+}

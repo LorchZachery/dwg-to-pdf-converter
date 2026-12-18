@@ -1,0 +1,27 @@
+{
+  "name": "dwg-to-pdf-converter",
+  "version": "1.0.0",
+  "description": "DWG to PDF converter and DWG viewer: open DWG and DXF drawings without CAD software and convert them to PDF, SVG or PNG with every layout sheet, to scale, in color or black and white. Pull title block text into CSV. Tested Python scripts, no upload.",
+  "author": {
+    "name": "Lorch Labs LLC",
+    "url": "https://lorchlabs.com"
+  },
+  "homepage": "https://lorchlabs.com/skills/dwg-to-pdf-converter",
+  "repository": "https://github.com/LorchZachery/dwg-to-pdf-converter",
+  "license": "MIT",
+  "keywords": [
+    "dwg to pdf",
+    "dwg to pdf converter",
+    "open dwg file",
+    "dwg viewer",
+    "open dwg file without autocad",
+    "dxf to pdf",
+    "dwg to svg",
+    "dwg to png",
+    "dwg to jpg",
+    "view dwg on mac",
+    "print dwg to scale",
+    "extract attributes from dwg",
+    "cad file viewer"
+  ]
+}
