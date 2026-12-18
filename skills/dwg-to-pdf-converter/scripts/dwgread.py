@@ -9,7 +9,6 @@ paper-space layouts. Only what is needed to view, print and extract a drawing is
 are counted so the report can say what was skipped.
 """
 import struct
-import zlib  # noqa: F401  (kept for parity with other readers; not used)
 
 from cadmodel import Drawing, Layer, Block, Layout, TextStyle, LineType, Entity
 
@@ -76,7 +75,7 @@ class Bits:
 
     def bits(self, k):
         p = self.pos
-        if p + k > self.n:
+        if p < 0 or p + k > self.n:
             raise DwgError("read past the end of the data")
         i = p >> 3
         off = p & 7
@@ -111,9 +110,6 @@ class Bits:
 
     def rs(self):
         return int.from_bytes(self.raw(2), "little")
-
-    def rss(self):
-        return int.from_bytes(self.raw(2), "little", signed=True)
 
     def rl(self):
         return int.from_bytes(self.raw(4), "little", signed=True)
@@ -178,9 +174,6 @@ class Bits:
 
     def r2(self):
         return (self.rd(), self.rd())
-
-    def r3(self):
-        return (self.rd(), self.rd(), self.rd())
 
     def be(self):
         if self.v >= 2 and self.b():
@@ -321,7 +314,7 @@ def lz18(d, i, out_len=None):
             off += 1
             op = b1
         start = len(out) - off
-        if start < 0:
+        if start < 0 or (out_len is not None and len(out) + n > out_len + 4096):
             raise DwgError("bad compressed data")
         if off >= n:
             out += out[start:start + n]
@@ -544,11 +537,6 @@ class DwgReader:
         self.sections = {}
         self.maint = 0
 
-    # version helpers
-    @property
-    def r13_14(self):
-        return self.v <= 1
-
     def bits(self, data, pos=0):
         return Bits(data, pos, self.v)
 
@@ -583,6 +571,14 @@ class DwgReader:
         else:
             self._sections18()
 
+    def _cap(self, *sizes):
+        """Sizes read from the file decide allocations; a damaged or crafted file must not claim gigabytes."""
+        limit = 64 * len(self.data) + (1 << 20)
+        for n in sizes:
+            if n < 0 or n > limit:
+                raise DwgError("damaged DWG: a size inside the file is impossible for its length")
+        return sizes[0]
+
     def _sections18(self):
         d = self.data
         hdr = bytes(a ^ b for a, b in zip(d[0x80:0x80 + 0x6C], MAGIC18))
@@ -592,7 +588,7 @@ class DwgReader:
         (page_map_addr,) = struct.unpack_from("<Q", hdr, 0x54)
         page_map_addr += 0x100
         _t, dsize, csize, _ct, _ck = struct.unpack_from("<iiiii", d, page_map_addr)
-        pm = lz18(d, page_map_addr + 20, dsize)
+        pm = lz18(d, page_map_addr + 20, self._cap(dsize))
         pages = {}
         total = 0x100
         i = 0
@@ -608,7 +604,7 @@ class DwgReader:
             raise DwgError("damaged DWG: section map missing")
         p = pages[section_map_id]
         _t, dsize, csize, _ct, _ck = struct.unpack_from("<iiiii", d, p)
-        sm = lz18(d, p + 20, dsize)
+        sm = lz18(d, p + 20, self._cap(dsize))
         ndesc = struct.unpack_from("<i", sm, 0)[0]
         i = 20
         for _ in range(ndesc):
@@ -628,7 +624,7 @@ class DwgReader:
             return None
         _k, size, maxsize, compressed, encrypted, plist, pages = info
         d = self.data
-        out = bytearray(size)
+        out = bytearray(self._cap(size, maxsize))
         for pnum, csize, off in plist:
             if pnum not in pages:
                 continue
@@ -661,8 +657,8 @@ class DwgReader:
         sect_map_csize, sect_map_id, sect_map_usize, sect_map_cf = q[22], q[24], q[25], q[27]
 
         def page_buffer(offset, csize, usize, cf, block):
-            v = (csize + 7) & ~7
-            total = v * cf
+            v = (self._cap(csize, usize) + 7) & ~7
+            total = self._cap(v * cf)
             factor = (total + block - 1) // block
             length = factor * 255
             start = 0x480 + offset
@@ -704,6 +700,7 @@ class DwgReader:
         d = self.data
         out = bytearray()
         for poff, psize, pid, pusize, pcsize in plist:
+            self._cap(poff, pusize, pcsize)
             if len(out) < poff:
                 out += bytes(poff - len(out))
             if pid not in pages:
@@ -828,8 +825,12 @@ class DwgReader:
         self.dr = dr
         self.failed = {}
         self.skipped = {}
+        seen = set()
         for handle in sorted(self.hmap):
             off = self.hmap[handle]
+            if off in seen:   # a crafted handle map can point many handles at one slow object
+                continue
+            seen.add(off)
             try:
                 self.read_object(handle, off)
             except (DwgError, IndexError, struct.error, ValueError, OverflowError) as e:
@@ -900,8 +901,6 @@ class DwgReader:
         try:
             d = self.data
             a = self.preview_addr
-            if self.v >= 3:
-                a = a  # address points at the image page + 0x20 already
             if a <= 0 or a + 16 > len(d):
                 return
             if d[a:a + 16] != bytes([0x1F, 0x25, 0x6D, 0x07, 0xD4, 0x36, 0x28, 0x28, 0x9D, 0x57, 0xCA, 0x3F,
@@ -1015,12 +1014,8 @@ def _header_insunits(d, v, H, T, C):
     d.bs()
     d.bs()
     d.bs()
-    if True:
-        pass
     d.bs()
     d.bs()
-    if True:
-        pass
     if v <= 1:
         d.bs()
     d.bs()
@@ -1050,12 +1045,8 @@ def _header_insunits(d, v, H, T, C):
     d.bs()
     d.bs()
     d.bs()
-    if True:
-        pass
     d.bs()
     d.bs()
-    if True:
-        pass
     d.bd()
     d.bd()
     d.bd()
@@ -1075,8 +1066,6 @@ def _header_insunits(d, v, H, T, C):
     d.bd()
     d.bd()
     d.bd()
-    if True:
-        pass
     d.bd()
     d.bd()
     T()
@@ -1341,6 +1330,7 @@ class Obj:
         self.start = start
         self.dat = Bits(buf, start, rd.v)
         self.hdl = Bits(buf, 0, rd.v)
+        self.dat.n = self.hdl.n = min(len(buf) * 8, start + size * 8)   # a bad count can't run into later objects
         self.txt = self.dat
         self.handle = 0
         if rd.v >= 5:
@@ -1374,6 +1364,8 @@ class Obj:
         self.handle = self.dat.h()
         size = self.dat.bs()
         while size:
+            if size < 0:
+                raise DwgError("bad extended data size")
             self.dat.h()
             self.dat.pos += size * 8
             size = self.dat.bs()
@@ -1454,12 +1446,12 @@ class Obj:
         e.ltflags = lt
         if lt == 3:
             e.ltype = self.h()
-        if self.v >= 4:
-            if d.bb() == 3:
-                self.h()
-            d.rc()
-        if d.bb() == 3:
+        if d.bb() == 3:   # plot style
             self.h()
+        if self.v >= 4:
+            if d.bb() == 3:   # material
+                self.h()
+            d.rc()            # shadow
         if self.v >= 5:
             for _ in range(3):
                 if d.b():
@@ -2308,9 +2300,8 @@ def r_layout(rd, o):
     d.bs()
     lay.extmin = d.p3()
     lay.extmax = d.p3()
-    nvp = 0
     if o.v >= 3:
-        nvp = d.bl()
+        d.bl()   # viewport count, not needed
     lay.block = o.h()
     rd.dr.layouts[o.handle] = lay
 
@@ -2499,10 +2490,6 @@ def _cnt(n):
     if not 0 <= n < 1_000_000:
         raise DwgError("bad count")
     return n
-
-
-def r_skip_entity(rd, o, name):
-    rd.skipped[name] = rd.skipped.get(name, 0) + 1
 
 
 READERS = {

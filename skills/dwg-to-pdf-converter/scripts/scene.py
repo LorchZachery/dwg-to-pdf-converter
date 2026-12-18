@@ -15,6 +15,7 @@ import re
 DEFAULT_LW = 25  # 1/100 mm
 MAX_PRIMS = 2_000_000
 MAX_DEPTH = 24
+MAX_WORK = 3_000_000   # entity visits per page: nested block arrays can multiply past any real drawing
 
 
 # ------------------------------------------------------------------------------------------------ colors
@@ -134,11 +135,29 @@ def ocs_matrix(n, elevation=0.0):
 
 # ----------------------------------------------------------------------------------------------- geometry
 def arc_pts(cx, cy, r, a0, a1, step=math.radians(4)):
-    sweep = a1 - a0
-    while sweep <= 0:
-        sweep += 2 * math.pi
+    sweep = _sweep(a1 - a0)
     n = max(2, min(1440, int(math.ceil(sweep / step))))
     return [(cx + r * math.cos(a0 + sweep * k / n), cy + r * math.sin(a0 + sweep * k / n)) for k in range(n + 1)]
+
+
+def _sweep(a):
+    """Angle span in (0, 2pi]. A loop adding 2pi never ends on 1e300 or inf, so use modulo (nan/inf -> ValueError)."""
+    if not math.isfinite(a):
+        raise ValueError("angle is not a number")
+    return a % (2 * math.pi) or 2 * math.pi
+
+
+def _finite(p):
+    t = p[0]
+    if t == "L":
+        vals = [v for q in p[1] for v in q]
+    elif t == "F":
+        vals = [v for r in p[1] for q in r for v in q]
+    elif t == "T":
+        vals = p[1:5]
+    else:
+        return True
+    return all(math.isfinite(v) for v in vals)
 
 
 def bulge_pts(p0, p1, bulge):
@@ -185,7 +204,7 @@ def nurbs(deg, knots, ctrl, weights, samples=None):
     n = len(ctrl)
     if n == 0:
         return []
-    if n <= deg:
+    if n <= deg or not 1 <= deg <= 10:   # cost grows with degree squared; real splines are degree 2-5
         return [(p[0], p[1]) for p in ctrl]
     if len(knots) != n + deg + 1:
         inner = n - deg - 1
@@ -293,7 +312,9 @@ _SPECIAL = {"c": "\u2300", "d": "\u00b0", "p": "\u00b1", "%": "%"}
 
 
 def text_codes(s):
-    """Resolve %%c, %%d, %%p, %%nnn and drop %%u / %%o toggles."""
+    """Resolve %%c, %%d, %%p, %%nnn and \\U+XXXX, and drop %%u / %%o toggles."""
+    if "\\U+" in s:
+        s = re.sub(r"\\U\+([0-9A-Fa-f]{4})", lambda m: chr(int(m.group(1), 16)), s)
     if "%%" not in s:
         return s
 
@@ -321,7 +342,7 @@ def mtext_plain(s):
         ch = s[i]
         if ch == "\\" and i + 1 < n:
             k = s[i + 1]
-            if k in "Pp" and k == "P":
+            if k == "P":
                 out.append("\n")
                 i += 2
                 continue
@@ -413,6 +434,8 @@ class Builder:
         self.lw_scale = o.get("lineweight_scale", 1.0)
         self.linetypes = o.get("linetypes", True)
         self.nprims = 0
+        self.work = 0
+        self.in_model = False
         self.warned = set()
         self.layer0 = dr._layer0()
 
@@ -498,12 +521,26 @@ class Builder:
         return None
 
     # ------------------------------------------------------------ output helpers
+    def _over_limit(self):
+        if self.nprims <= MAX_PRIMS and self.work <= MAX_WORK:
+            return False
+        if "limit" not in self.warned:
+            self.warned.add("limit")
+            self.notes.append("the drawing is very large (or repeats its blocks very many times); only part of "
+                              "this page was drawn")
+        return True
+
+    def _start_page(self, in_model):
+        self.nprims = self.work = 0
+        self.warned.discard("limit")
+        self.in_model = in_model
+
     def _push(self, out, p):
+        if not _finite(p):   # inf/nan (e.g. a 1e300 scale) would break the PDF and stop the PNG
+            self.skip("object with impossible coordinates")
+            return
         self.nprims += 1
-        if self.nprims > MAX_PRIMS:
-            if "limit" not in self.warned:
-                self.warned.add("limit")
-                self.notes.append("the drawing is very large; only the first %d shapes were drawn" % MAX_PRIMS)
+        if self._over_limit():
             return
         out.append(p)
 
@@ -522,6 +559,9 @@ class Builder:
     # ------------------------------------------------------------ entry points
     def build_block(self, block, ctx, out):
         for e in block.entities:
+            self.work += 1
+            if self._over_limit():
+                return
             try:
                 self.entity(e, ctx, out)
             except (ValueError, ZeroDivisionError, OverflowError, TypeError, IndexError):
@@ -532,6 +572,7 @@ class Builder:
         self.notes = sc.notes
         self.counts = sc.counts
         self.not_drawn = sc.not_drawn
+        self._start_page(True)
         b = self.dr.model_block()
         if b is not None:
             self.build_block(b, Ctx(), sc.prims)
@@ -543,6 +584,7 @@ class Builder:
         self.counts = sc.counts
         self.not_drawn = sc.not_drawn
         sc.title = lay.name
+        self._start_page(False)
         vps = sorted([e for e in block.entities if e.kind == "VIEWPORT"], key=lambda e: e.handle)
         main = None
         for v in vps:
@@ -609,9 +651,7 @@ class Builder:
         vx, vy = (ny * mz - nz * my) * e.ratio, (nz * mx - nx * mz) * e.ratio
         t0, t1 = e.start, e.end
         full = abs((t1 - t0) % (2 * math.pi)) < 1e-9 or abs(t1 - t0 - 2 * math.pi) < 1e-9
-        sweep = t1 - t0
-        while sweep <= 0:
-            sweep += 2 * math.pi
+        sweep = _sweep(t1 - t0)
         if full:
             sweep = 2 * math.pi
         n = max(8, min(1440, int(sweep / math.radians(3)) + 1))
@@ -885,9 +925,9 @@ class Builder:
             hal, val = 1, 2
         m = mul(ctx.m, ocs_matrix(e.normal, e.p1[2] if e.p1 else 0.0))
         if (e.mirror or 0) & 2:
-            m = mul(m, (1.0, 0.0, 0.0, -1.0, 0.0, 2 * y))
-        if (e.mirror or 0) & 4:
             m = mul(m, (-1.0, 0.0, 0.0, 1.0, 2 * x, 0.0))
+        if (e.mirror or 0) & 4:
+            m = mul(m, (1.0, 0.0, 0.0, -1.0, 0.0, 2 * y))
         self._text_prim(out, ctx, x, y, e.height, rot_, text, st[0], hal, val, wf, st[3], m)
 
     e_ATTDEF = e_TEXT
@@ -1113,7 +1153,10 @@ class Builder:
                 rgb = plot_rgb(aci_rgb(g if isinstance(g, int) else 7), self.colors, self.background)
             self._push(out, ("F", trings, rgb, st[3] * (0.6 if getattr(e, "gradient", None) else 1.0)))
             return
-        segs = hatch_lines(rings, e.lines)
+        cache = self.__dict__.setdefault("_hatch_cache", {})
+        if id(e) not in cache:   # a block inserted many times reuses its hatch lines (they are in OCS)
+            cache[id(e)] = hatch_lines(rings, e.lines)
+        segs = cache[id(e)]
         if segs is None:
             # too dense to draw line by line: a light tint keeps the area visible
             self._push(out, ("F", trings, st[0], 0.18 * st[3]))
@@ -1132,7 +1175,7 @@ class Builder:
         return self._mbox
 
     def e_VIEWPORT(self, e, ctx, out, lay):
-        if ctx.in_block or e is getattr(self, "main_vp", None):
+        if ctx.in_block or ctx.depth or self.in_model or e is getattr(self, "main_vp", None):
             return
         if e.vw <= 0 or e.vh <= 0:
             return
@@ -1182,9 +1225,7 @@ def _far(a, b):
 def _cw_arc(c, r, a0, a1):
     """Clockwise hatch arc edge: stored angles are mirrored."""
     s, e_ = -a0, -a1
-    sweep = s - e_
-    while sweep <= 0:
-        sweep += 2 * math.pi
+    sweep = _sweep(s - e_)
     n = max(2, int(sweep / math.radians(4)) + 1)
     return [(c[0] + r * math.cos(s - sweep * k / n), c[1] + r * math.sin(s - sweep * k / n)) for k in range(n + 1)]
 
@@ -1194,14 +1235,10 @@ def _ell_edge(c, mj, ratio, a0, a1, ccw):
     vx, vy = -my * ratio, mx * ratio
     if not ccw:
         a0, a1 = -a0, -a1
-        sweep = a0 - a1
-        while sweep <= 0:
-            sweep += 2 * math.pi
+        sweep = _sweep(a0 - a1)
         sgn = -1
     else:
-        sweep = a1 - a0
-        while sweep <= 0:
-            sweep += 2 * math.pi
+        sweep = _sweep(a1 - a0)
         sgn = 1
     n = max(4, int(sweep / math.radians(4)) + 1)
     out = []
@@ -1238,8 +1275,10 @@ def hatch_lines(rings, pattern, max_segments=60000):
         k1 = int(math.ceil(max(ds) / perp)) if perp > 0 else int(math.ceil(min(ds) / perp))
         if k0 > k1:
             k0, k1 = k1, k0
-        if (k1 - k0) * max(1, len(dashes)) > max_segments:
+        if (k1 - k0) * max(1, len(dashes)) > max_segments or (k1 - k0) * len(edges) > 20 * max_segments * 100:
             return None
+        if dashes and all(d < 0 for d in dashes):
+            continue   # only gaps: nothing to draw
         plen = sum(abs(d) for d in dashes) if dashes else 0.0
         for k in range(k0, k1 + 1):
             # point on line k
@@ -1251,10 +1290,9 @@ def hatch_lines(rings, pattern, max_segments=60000):
                 den = dx * ey - dy * ex
                 if abs(den) < 1e-15:
                     continue
-                t = ((ax - px) * ey - (ay - py) * ex) / den
-                u = ((ax - px) * dy - (ay - py) * dx) / den
-                if 0 <= u < 1:
-                    ts.append(t)
+                # count an edge once, when its ends are on opposite sides (a vertex the line only touches: 0 or 2)
+                if ((ax - px) * nx + (ay - py) * ny > 0) != ((bx - px) * nx + (by - py) * ny > 0):
+                    ts.append(((ax - px) * ey - (ay - py) * ex) / den)
             ts.sort()
             for j in range(0, len(ts) - 1, 2):
                 ta, tb = ts[j], ts[j + 1]
@@ -1265,6 +1303,8 @@ def hatch_lines(rings, pattern, max_segments=60000):
                 else:
                     # dashes start at the line's base point (offset by k * shift)
                     start0 = k * shift
+                    if (tb - ta) / plen > max_segments:
+                        return None
                     pos = ta - ((ta - start0) % plen)
                     guard = 0
                     while pos < tb and guard < 100000:

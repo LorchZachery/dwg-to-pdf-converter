@@ -1,5 +1,6 @@
 """Read DXF drawing files (ASCII and binary, R12 to R2018+) into the shared cadmodel (standard library only)."""
 import math
+import re
 import struct
 
 from cadmodel import Drawing, Layer, Block, Layout, TextStyle, LineType, Entity
@@ -27,8 +28,6 @@ def _code_type(code):
     if 0 <= code <= 9 or code in (100, 102, 105, 999) or 300 <= code <= 369 or 390 <= code <= 399 or \
             410 <= code <= 419 or 430 <= code <= 439 or 470 <= code <= 481 or 1000 <= code <= 1009:
         return "s"
-    if 310 <= code <= 319 or code == 1004:
-        return "b"
     if 10 <= code <= 59 or 110 <= code <= 149 or 210 <= code <= 239 or 460 <= code <= 469 or \
             1010 <= code <= 1059:
         return "f"
@@ -91,7 +90,7 @@ def _tags_binary(data):
 
 
 def _tags_ascii(text):
-    lines = text.splitlines()
+    lines = re.split(r"\r\n|\r|\n", text)   # not splitlines(): it also splits on U+2028 etc. inside values
     out = []
     n = len(lines) - 1
     i = 0
@@ -129,8 +128,8 @@ def _decode_text(data):
         enc = "cp1252"
         if k >= 0:
             seg = head[k:k + 60].split(b"\n")
-            if len(seg) >= 4:
-                cp = seg[3].strip().decode("latin-1").upper()
+            if len(seg) >= 3:
+                cp = seg[2].strip().decode("latin-1").upper()
                 if cp.startswith("ANSI_"):
                     enc = "cp" + cp[5:]
                 elif cp == "DOS932":
@@ -186,9 +185,10 @@ class DxfReader:
 
     def _f(self, v, d=0.0):
         try:
-            return float(v)
+            x = float(v)
         except (TypeError, ValueError):
             return d
+        return x if math.isfinite(x) else d
 
     def _i(self, v, d=0):
         try:
@@ -307,8 +307,6 @@ class DxfReader:
                 b.anonymous = bool(flags & 1)
                 b.xref = bool(flags & 4)
                 cur = b
-                if o.get(67) is not None and self._i(o.get(67)) == 1 and name.upper().startswith("*PAPER_SPACE"):
-                    pass
                 continue
             if o.type == "ENDBLK":
                 cur = None
@@ -444,7 +442,8 @@ class DxfReader:
         return lay.handle
 
     def _common(self, o, kind, block):
-        e = Entity(kind, self._h(o))
+        h = self._h(o)
+        e = Entity(kind, h if h not in self.dr.entities else self._h_new())   # duplicate handles must not drop objects
         e.space = 0
         e.owner = block.handle
         e.layer = self._layer(self._s(o.get(8)))
@@ -591,7 +590,6 @@ class DxfReader:
             e.p1 = p(o, 10)
             e.p2 = p(o, 11) if o.get(11) is not None else None
             e.height = f(o.get(40))
-            e.text = s(o.get(1)) if o.get(1) is not None else ""
             e.text = str(o.get(1, ""))
             e.rotation = f(o.get(50)) * D2R
             e.wfactor = f(o.get(41, 1.0), 1.0)

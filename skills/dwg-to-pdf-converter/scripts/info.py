@@ -200,6 +200,8 @@ def main(argv=None):
             recs.append(describe(name, dwgkit.open_drawing(load(), name), a))
         except (dwgkit.InputError, OSError) as e:
             recs.append({"file": name, "error": str(e)})
+        except Exception as e:  # one odd drawing must not stop the rest of a folder
+            recs.append({"file": name, "error": "unexpected problem (%s: %s)" % (type(e).__name__, str(e)[:200])})
     for p, why in bad:
         recs.append({"file": p, "error": why})
     print(json.dumps(recs, indent=2, ensure_ascii=False) if a.json else markdown(recs))

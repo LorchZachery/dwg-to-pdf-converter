@@ -138,6 +138,14 @@ def drawing_units(dr, override=None):
     return "mm", 1.0, "guessed, the file has no unit setting"
 
 
+def csv_cell(v):
+    """Text from a drawing can start like a spreadsheet formula (=HYPERLINK...); make Excel show it as text."""
+    if isinstance(v, str) and (v[:1] in ("=", "+", "@", "\t", "\r") or
+                               (v[:1] == "-" and not re.fullmatch(r"-\d+(\.\d+)?", v))):
+        return "'" + v
+    return v
+
+
 def safe_name(s, fallback="page"):
     s = re.sub(r"[^\w\-. ]+", "_", s, flags=re.UNICODE).strip(" ._")
     return (s or fallback)[:80]

@@ -234,6 +234,9 @@ def main(argv=None):
     if args.width is not None and args.width < 16:
         print("--width must be at least 16 pixels", file=sys.stderr)
         return 1
+    if not 0 <= args.margin <= 50:
+        print("--margin must be between 0 and 50 mm", file=sys.stderr)
+        return 1
     if not 10 <= args.dpi <= 1200:
         print("--dpi must be between 10 and 1200", file=sys.stderr)
         return 1
@@ -282,8 +285,9 @@ def main(argv=None):
         w = csv.writer(fh)
         w.writerow(["file", "status", "format", "pages", "outputs", "notes"])
         for r in records:
-            w.writerow([r["file"], r["status"], r.get("format", ""), "; ".join(p["name"] for p in r["pages"]),
-                        "; ".join(r["outputs"]), "; ".join(([r["reason"]] if r.get("reason") else []) + r["notes"])])
+            w.writerow([dwgkit.csv_cell(v) for v in (
+                r["file"], r["status"], r.get("format", ""), "; ".join(p["name"] for p in r["pages"]),
+                "; ".join(r["outputs"]), "; ".join(([r["reason"]] if r.get("reason") else []) + r["notes"]))])
     ok = [r for r in records if r["status"] in ("ok", "partial")]
     summary = {"output_folder": out_dir, "converted": len(ok), "failed": len(records) - len(ok),
                "report": report, "files": records}
