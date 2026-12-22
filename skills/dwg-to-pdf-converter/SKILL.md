@@ -5,7 +5,7 @@ license: MIT
 compatibility: Python 3.9+ standard library only. Works offline on Mac, Windows and Linux; no CAD program, no account, no upload.
 metadata:
   author: Lorch Labs LLC
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # DWG to PDF Converter
@@ -22,7 +22,9 @@ View and convert `.dwg` and `.dxf` CAD drawings with deterministic scripts. A DW
 
 ## Scripts
 
-All scripts take files, folders or .zip files, print Markdown by default and JSON with `--json`, and exit 0 (all good), 3 (some files failed) or 1 (nothing worked or bad arguments). Run them with `python3 scripts/NAME.py --help` for every option.
+All scripts take files, folders or .zip files, print Markdown by default and JSON with `--json`, and exit 0 (all good), 3 (some files failed) or 1 (nothing worked or bad arguments). Run them with `python3 scripts/NAME.py --help` for every option. On Windows, use `py` (or `python`) if `python3` isn't found.
+
+**The user didn't say where the file is?** Don't ask for a path. Run `info.py` with no file (or `find_files.py`, with a folder to look in another place): it lists the likely files in Downloads, Desktop and Documents, newest first, with the next command. Name the one you are about to use, so the user can say if it's the wrong one. It reads only file names and the names inside zips.
 
 | Script | What it does |
 |---|---|

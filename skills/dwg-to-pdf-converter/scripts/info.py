@@ -186,13 +186,16 @@ def markdown(recs):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], epilog=__doc__.split("\n\n", 1)[1],
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("inputs", nargs="+", help=".dwg or .dxf files, folders, or .zip files")
+    ap.add_argument("inputs", nargs="*", help=".dwg or .dxf files, folders, or .zip files")
     ap.add_argument("--layers", action="store_true", help="list every layer")
     ap.add_argument("--blocks", action="store_true", help="list every block")
     ap.add_argument("--text", type=int, default=10, help="how many text lines to show (default 10)")
     ap.add_argument("--preview", metavar="FOLDER", help="save the thumbnail image stored in each DWG here")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
+    if not a.inputs:
+        import find_files
+        return find_files.main(["--json"] if a.json else [])
     items, bad = dwgkit.gather(a.inputs)
     recs = []
     for name, load in items:
@@ -212,4 +215,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    for _s in (sys.stdout, sys.stderr):  # Windows pipes default to cp1252, which can't print emoji
+        if hasattr(_s, "reconfigure"):
+            _s.reconfigure(encoding="utf-8", errors="replace")
     sys.exit(main())
