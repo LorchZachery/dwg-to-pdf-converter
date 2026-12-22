@@ -35,7 +35,7 @@ class Frontmatter(unittest.TestCase):
         self.assertRegex(front, r"(?m)^license: MIT$")
         self.assertRegex(front, r"(?m)^compatibility: ")
         self.assertRegex(front, r"(?m)^  author: Lorch Labs LLC$")
-        self.assertRegex(front, r'(?m)^  version: "1.0.0"$')
+        self.assertRegex(front, r'(?m)^  version: "1.1.0"$')
 
 
 class Links(unittest.TestCase):
@@ -63,7 +63,7 @@ class RepoFiles(unittest.TestCase):
         with open(os.path.join(ROOT, ".claude-plugin", "marketplace.json"), encoding="utf-8") as f:
             market = json.load(f)
         self.assertEqual(plugin["name"], NAME)
-        self.assertEqual(plugin["version"], "1.0.0")
+        self.assertEqual(plugin["version"], "1.1.0")
         self.assertEqual(market["plugins"][0]["version"], plugin["version"])
         self.assertEqual(plugin["repository"], "https://github.com/LorchZachery/" + NAME)
         self.assertEqual(market["plugins"][0]["name"], NAME)
